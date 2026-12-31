@@ -15,7 +15,8 @@ document.addEventListener("visibilitychange", () => {
 
 export async function loadData() {
   try {
-    const res = await fetch("data/events.json");
+    // 每次都向伺服器確認有沒有新版，否則瀏覽器可能沿用昨天的資料
+    const res = await fetch("data/events.json", { cache: "no-cache" });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
     showFooter(data);
