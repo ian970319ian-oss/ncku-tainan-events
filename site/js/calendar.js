@@ -1,11 +1,11 @@
-import { taipeiDay, addDays, applyFilters, countByDay } from "./logic.js";
+import { taipeiDay, addDays, applyFilters, sessionsByDay } from "./logic.js";
 import { el, loadData } from "./ui.js";
 
 const $ = (id) => document.getElementById(id);
 const today = taipeiDay(new Date());
 const thisMonth = today.slice(0, 7);
 let month = thisMonth; // "YYYY-MM"
-let counts = new Map();
+let sessions = new Map();
 
 // 從該月 1 號往前或往後跳到相鄰月份的任一天，再取年月
 const shift = (n) => addDays(`${month}-01`, n > 0 ? 31 : -1).slice(0, 7);
@@ -26,11 +26,13 @@ function render() {
 
 function cell(day, m) {
   const d = Number(day.slice(8));
-  const count = day >= today ? counts.get(day) ?? 0 : 0;
+  const list = day >= today ? sessions.get(day) ?? [] : [];
   const number = el("span", {}, String(d));
-  const content = count
-    ? el("a", { href: `index.html?date=${day}`, ariaLabel: `${m}月${d}日，${count} 個活動` },
-        number, el("b", {}, String(count)))
+  const content = list.length
+    ? el("a", { href: `index.html?date=${day}`, ariaLabel: `${m}月${d}日，${list.length} 個活動` },
+        number, el("b", {}, String(list.length)),
+        // 只有寬螢幕放得下名稱，手機由 CSS 隱藏
+        el("span", { className: "names" }, ...list.slice(0, 2).map((e) => el("span", {}, e.title))))
     : el("div", {}, number);
   if (day === today) {
     content.classList.add("today");
@@ -41,8 +43,7 @@ function cell(day, m) {
 }
 
 const { events } = await loadData();
-counts = countByDay(applyFilters(events,
-  { place: "all", freeOnly: false, category: "", showUnavailable: false }, new Date()));
+sessions = sessionsByDay(applyFilters(events, {}, new Date()));
 $("prev").onclick = () => { month = shift(-1); render(); };
 $("next").onclick = () => { month = shift(1); render(); };
 render();

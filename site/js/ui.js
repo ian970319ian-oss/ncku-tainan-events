@@ -1,4 +1,4 @@
-import { addDays, isClosed, isFull, isLongTerm, taipeiDay } from "./logic.js";
+import { addDays, daysLeft, isLongTerm, taipeiDay } from "./logic.js";
 
 // 來源內容一律經由這裡放進畫面：字串子節點會變成文字節點，不會被當成 HTML
 export function el(tag, props = {}, ...children) {
@@ -32,7 +32,9 @@ export async function loadData() {
 export function formatDay(day) {
   const [y, m, d] = day.split("-").map(Number);
   const weekday = "日一二三四五六"[new Date(`${day}T00:00:00Z`).getUTCDay()];
-  const year = day.slice(0, 4) === taipeiDay(new Date()).slice(0, 4) ? "" : `${y}/`;
+  // 離現在不到 11 個月就不會看錯年份，省略比較好讀
+  const near = Math.abs(Date.parse(day) - Date.now()) < 330 * 864e5;
+  const year = near ? "" : `${y}/`;
   return `${year}${m}/${d}（${weekday}）`;
 }
 
@@ -42,20 +44,35 @@ const formatDateTime = (iso) => `${formatDay(iso.slice(0, 10))}${iso.slice(11, 1
 const formatDeadline = (iso) => iso.slice(11, 16) === "00:00"
   ? `${formatDay(addDays(iso.slice(0, 10), -1))}24:00` : formatDateTime(iso);
 
-function formatWhen({ start_time: start, end_time: end }, longTerm) {
-  const startDay = start.slice(0, 10);
-  const endDay = end?.slice(0, 10) ?? startDay;
-  const days = endDay === startDay ? formatDay(startDay) : `${formatDay(startDay)}– ${formatDay(endDay)}`;
-  if (longTerm) return days;
-
+function timeText({ start_time: start, end_time: end }) {
   // T00:00 代表來源只給了日期
   const from = start.slice(11, 16);
   const to = end?.slice(11, 16);
   const hasTo = to && to !== "00:00";
-  if (from === "00:00") return hasTo ? `${days} 至 ${to}` : `${days} 時間請見活動頁`;
-  if (!hasTo) return `${formatDay(startDay)}${from}`;
-  if (endDay !== startDay) return `${formatDateTime(start)} – ${formatDateTime(end)}`;
-  return `${formatDay(startDay)}${from}–${to}`;
+  if (from === "00:00") return hasTo ? `至 ${to}` : "時間請見活動頁";
+  if (!hasTo) return from;
+  return end.slice(0, 10) === start.slice(0, 10) ? `${from}–${to}` : `${from} – ${formatDateTime(end)}`;
+}
+
+// 左側日期方塊：一般活動顯示舉辦日，長期活動顯示最後一天
+function dateTile(e, longTerm) {
+  const iso = longTerm ? e.end_time : e.start_time;
+  const [, m, d] = iso.slice(0, 10).split("-").map(Number);
+  const weekday = "日一二三四五六"[new Date(`${iso.slice(0, 10)}T00:00:00Z`).getUTCDay()];
+  return el("time", { className: "tile", dateTime: iso },
+    el("span", {}, longTerm ? "活動至" : `${m} 月`),
+    el("b", {}, longTerm ? `${m}/${d}` : String(d)),
+    el("span", {}, `週${weekday}`));
+}
+
+function deadlineInfo(e, now) {
+  if (!e.register_deadline) return el("p", { className: "deadline" }, "截止日請確認");
+  const left = daysLeft(e, now);
+  const text = left === 0 ? "今天截止" : left === 1 ? "明天截止" : `剩 ${left} 天`;
+  const level = left <= 3 ? "urgent" : left <= 14 ? "soon" : "";
+  return el("p", { className: "deadline" },
+    el("strong", { className: `chip-label ${level}` }, text),
+    el("span", {}, `${formatDeadline(e.register_deadline)} 截止`));
 }
 
 function isWebUrl(url) {
@@ -67,28 +84,33 @@ function isWebUrl(url) {
 }
 
 export function card(e, now) {
+  const longTerm = isLongTerm(e);
   const fee = e.is_free === true ? "免費" : e.is_free === false ? "需付費" : "費用請確認";
-  const rows = [
-    ["地點", [e.location, e.address].filter(Boolean).join("｜")],
-    ["費用", e.price_note ? `${fee}（${e.price_note}）` : fee],
-    ["資格", e.eligibility],
-    ["截止", e.register_deadline ? formatDeadline(e.register_deadline) : "截止日請確認"],
-    ["剩餘名額", e.remaining_slots?.toString()],
-  ].filter(([, value]) => value);
+  const when = longTerm ? `${formatDay(e.start_time.slice(0, 10))}起` : timeText(e);
 
   return el("article", {},
-    el("p", { className: "when" }, formatWhen(e, isLongTerm(e))),
-    el("h3", {}, e.title),
-    isClosed(e, now) && el("strong", { className: "badge" }, "已截止"),
-    isFull(e) && el("strong", { className: "badge" }, "已額滿"),
-    el("dl", {}, ...rows.map(([name, value]) => el("div", {}, el("dt", {}, name), el("dd", {}, value)))),
-    el("p", { className: "muted" },
-      [e.source === "ncku" ? "成大活動系統" : "文化部", e.category].filter(Boolean).join("・")),
-    e.description && el("details", {}, el("summary", {}, "簡介"), el("p", {}, e.description)),
-    isWebUrl(e.register_url) && el("a", {
-      className: "button", href: e.register_url, target: "_blank", rel: "noopener noreferrer",
-      ariaLabel: `前往報名：${e.title}（另開分頁）`,
-    }, "前往報名"),
+    dateTile(e, longTerm),
+    el("div", { className: "info" },
+      el("p", { className: "muted" }, [e.source === "ncku" ? "成大" : "文化部", e.category].filter(Boolean).join("・")),
+      el("h4", {}, e.title),
+      el("p", {}, [when, e.location].filter(Boolean).join("｜")),
+      el("ul", { className: "facts" },
+        el("li", { className: e.is_free ? "chip-label free" : "chip-label" }, fee),
+        e.remaining_slots != null && el("li", {}, `剩 ${e.remaining_slots} 個名額`),
+        e.eligibility && el("li", {}, e.eligibility),
+        e.sessionCount > 1 && el("li", {}, `共 ${e.sessionCount} 場，這是最近一場`)),
+      (e.description || e.address || e.price_note) && el("details", {},
+        el("summary", {}, "詳細資訊"),
+        e.price_note && el("p", {}, `費用說明：${e.price_note}`),
+        e.address && el("p", {}, `地址：${e.address}`),
+        e.description && el("p", {}, e.description))),
+    el("div", { className: "action" },
+      deadlineInfo(e, now),
+      isWebUrl(e.register_url) && el("a", {
+        className: e.register_deadline ? "button primary" : "button",
+        href: e.register_url, target: "_blank", rel: "noopener noreferrer",
+        ariaLabel: `前往報名：${e.title}（另開分頁）`,
+      }, "前往報名")),
   );
 }
 

@@ -11,36 +11,39 @@
 </head>
 <body>
 <header>
-  <h1>成大＋台南活動查詢</h1>
-  <nav aria-label="主選單">
-    <a href="index.html" aria-current="page">首頁</a>
-    <a href="calendar.html">月曆</a>
-  </nav>
+  <div class="wrap">
+    <h1>成大＋台南活動查詢</h1>
+    <nav aria-label="主選單">
+      <a href="index.html" aria-current="page">找活動</a>
+      <a href="calendar.html">月曆</a>
+    </nav>
+  </div>
 </header>
-<main>
-  <div class="dates" role="group" aria-label="選擇日期">
-    <button type="button" id="today">今天</button>
-    <button type="button" id="weekend">這週末</button>
-    <label>指定日期 <input type="date" id="date"></label>
+<main class="wrap layout">
+  <div class="controls">
+    <div class="group" role="group" aria-label="時間">
+      <button type="button" id="open">可報名</button>
+      <button type="button" id="today">今天</button>
+      <button type="button" id="weekend">這週末</button>
+      <label class="field">選日期 <input type="date" id="date"></label>
+    </div>
+    <div id="filters">
+      <fieldset class="group">
+        <legend>地點</legend>
+        <label class="choice"><input type="radio" name="place" value="all" checked><span>全部</span></label>
+        <label class="choice"><input type="radio" name="place" value="on"><span>校內</span></label>
+        <label class="choice"><input type="radio" name="place" value="off"><span>校外</span></label>
+      </fieldset>
+      <label class="field">類型 <select id="category"><option value="">全部類型</option></select></label>
+      <label class="check"><input type="checkbox" id="free"> 只看免費</label>
+    </div>
   </div>
-  <div class="filters" role="group" aria-label="篩選">
-    <label>地點
-      <select id="place">
-        <option value="all">校內＋校外</option>
-        <option value="on">校內</option>
-        <option value="off">校外</option>
-      </select>
-    </label>
-    <label>類型 <select id="category"><option value="">全部類型</option></select></label>
-    <label class="check"><input type="checkbox" id="free"> 只看免費</label>
-    <label class="check"><input type="checkbox" id="unavailable"> 顯示已截止或額滿</label>
+  <div>
+    <h2 id="title" tabindex="-1">活動</h2>
+    <p id="status" class="muted" aria-live="polite">載入中…</p>
+    <div id="results"></div>
   </div>
-  <p><a class="jump" href="#closing" id="closing-link" hidden></a></p>
-  <p id="status" class="muted" tabindex="-1" aria-live="polite">載入中…</p>
-  <div id="sessions"></div>
-  <section id="long" hidden></section>
-  <section id="closing" hidden></section>
 </main>
-<footer></footer>
+<footer class="wrap"></footer>
 </body>
 </html>

@@ -38,10 +38,11 @@ export function occursOn(e, day) {
 
 export const isOnCampus = e => e.source === "ncku" || /成功大學|成大/.test(`${e.location ?? ""} ${e.address ?? ""}`);
 
-export function applyFilters(events, { place = "all", freeOnly = false, category = "", showUnavailable = false }, now) {
+export function applyFilters(events, { place = "all", freeOnly = false, category = "" }, now) {
   return events.filter(e =>
     !hasEnded(e, now) &&
-    (showUnavailable || !(isClosed(e, now) || isFull(e))) &&
+    !isClosed(e, now) &&
+    !isFull(e) &&
     (!freeOnly || e.is_free === true) &&
     (!category || e.category === category) &&
     (place === "all" || isOnCampus(e) === (place === "on")));
@@ -49,36 +50,57 @@ export function applyFilters(events, { place = "all", freeOnly = false, category
 
 const byTime = key => (a, b) => Date.parse(a[key]) - Date.parse(b[key]);
 
+// 截止日不明的排最後，彼此再依開始時間排
+const byDeadline = (a, b) =>
+  (Date.parse(a.register_deadline) || Infinity) - (Date.parse(b.register_deadline) || Infinity) || byTime("start_time")(a, b);
+
 export function eventsOn(events, day) {
   const matches = events.filter(e => occursOn(e, day));
   return {
-    sessions: matches.filter(e => !isLongTerm(e)).sort(byTime("start_time")),
-    longTerm: matches.filter(isLongTerm).sort(byTime("end_time")),
+    sessions: matches.filter(e => !isLongTerm(e)).sort(byDeadline),
+    longTerm: matches.filter(isLongTerm).sort(byDeadline),
   };
 }
 
-export function closingSoon(events, now, days = 14) {
-  const limit = now.getTime() + days * DAY;
-  return events
-    .filter(e => e.register_deadline != null && !isClosed(e, now) && !isFull(e) && Date.parse(e.register_deadline) <= limit)
-    .sort(byTime("register_deadline"));
+// 剩幾天截止（0 是今天）。00:00 截止等於前一天結束，所以先退 1 毫秒再取日期
+export const daysLeft = (e, now) =>
+  Math.round((Date.parse(taipeiDay(new Date(Date.parse(e.register_deadline) - 1))) - Date.parse(taipeiDay(now))) / DAY);
+
+export function groupByDeadline(events, now, soonDays = 14) {
+  const known = events.filter(e => e.register_deadline).sort(byDeadline);
+  return {
+    soon: known.filter(e => daysLeft(e, now) <= soonDays),
+    later: known.filter(e => daysLeft(e, now) > soonDays),
+    unknown: mergeSessions(events.filter(e => !e.register_deadline)),
+  };
 }
 
-export function countByDay(events) {
-  const counts = new Map();
+// 同一活動只留最近一場並記下場次數，避免逐日開課的活動洗版
+export function mergeSessions(events) {
+  const merged = new Map();
+  for (const e of [...events].sort(byTime("start_time"))) {
+    const key = `${e.source} ${e.title}`;
+    if (merged.has(key)) merged.get(key).sessionCount++;
+    else merged.set(key, { ...e, sessionCount: 1 });
+  }
+  return [...merged.values()];
+}
+
+export function sessionsByDay(events) {
+  const byDay = new Map();
   for (const e of events) {
     if (isLongTerm(e)) continue;
     // 與 occursOn 同一套判斷，月曆數字才會和首頁一致
     for (let day = dayOf(e.start_time); occursOn(e, day); day = addDays(day, 1)) {
-      counts.set(day, (counts.get(day) ?? 0) + 1);
+      byDay.set(day, [...(byDay.get(day) ?? []), e]);
     }
   }
-  return counts;
+  return byDay;
 }
 
 export function nearestDays(events, day, today, n = 3) {
   const distance = d => Math.abs(Date.parse(d) - Date.parse(day));
-  return [...countByDay(events).keys()]
+  return [...sessionsByDay(events).keys()]
     .filter(d => d >= today && d !== day)
     .sort((a, b) => distance(a) - distance(b) || a.localeCompare(b))
     .slice(0, n)
