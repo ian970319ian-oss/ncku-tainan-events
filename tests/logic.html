@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="zh-Hant">
+<meta charset="utf-8">
+<title>執行中</title>
+<h1>logic.js 測試</h1>
+<ul id="failures"></ul>
+<script>
+  // 模組載入失敗或測試中途拋錯時，也要顯示 FAIL
+  addEventListener("error", e => { document.title = "FAIL " + (e.message || "載入失敗"); }, true);
+</script>
+<script type="module">
+import * as L from "../site/js/logic.js";
+
+let total = 0, failed = 0;
+function eq(actual, expected, name) {
+  total++;
+  if (JSON.stringify(actual) === JSON.stringify(expected)) return;
+  failed++;
+  const li = document.createElement("li");
+  li.textContent = `${name}：得到 ${JSON.stringify(actual)}，應為 ${JSON.stringify(expected)}`;
+  document.getElementById("failures").append(li);
+}
+
+const t = s => `${s}+08:00`;
+const at = s => new Date(t(s));
+const ev = (id, start, end = null, more = {}) => ({
+  id, source: "moc", category: "音樂", start_time: t(start), end_time: end && t(end),
+  location: null, address: null, is_free: null, register_deadline: null, remaining_slots: null, ...more,
+});
+const ids = list => list.map(e => e.id);
+const now = at("2027-01-11T12:00:00");
+
+eq(L.taipeiDay(new Date("2027-01-10T16:00:00Z")), "2027-01-11", "taipeiDay 跨日");
+eq(L.addDays("2026-12-31", 1), "2027-01-01", "addDays 跨年");
+eq(L.weekendOf("2027-01-11"), ["2027-01-16", "2027-01-17"], "週一");
+eq(L.weekendOf("2027-01-16"), ["2027-01-16", "2027-01-17"], "週六");
+eq(L.weekendOf("2027-01-17"), ["2027-01-17"], "週日");
+
+eq(L.isClosed(ev("a", "2027-01-20T10:00:00"), now), false, "截止不明");
+eq(L.isClosed({ register_deadline: t("2027-01-11T12:00:00") }, now), true, "剛好截止");
+eq(L.isFull({ remaining_slots: 0 }), true, "額滿");
+eq(L.isFull({ remaining_slots: null }), false, "名額不明");
+
+eq(L.hasEnded(ev("a", "2027-01-11T09:00:00"), now), false, "無結束時間，當天未結束");
+eq(L.hasEnded(ev("a", "2027-01-10T09:00:00"), now), true, "無結束時間，隔天已結束");
+eq(L.hasEnded(ev("a", "2027-01-01T00:00:00", "2027-01-11T00:00:00"), now), false, "結束日整天有效");
+eq(L.hasEnded(ev("a", "2027-01-11T09:00:00", "2027-01-11T12:00:00"), now), true, "剛好結束");
+
+const long = ev("long", "2027-01-10T10:00:00", "2027-01-20T17:00:00");
+const night = ev("night", "2027-01-11T23:00:00", "2027-01-12T01:00:00");
+const allDay = ev("allDay", "2027-01-11T00:00:00", "2027-01-12T00:00:00");
+const early = ev("early", "2027-01-11T09:00:00");
+
+eq(L.isLongTerm(allDay), false, "剛好 24 小時不算長期");
+eq(L.isLongTerm(long), true, "超過 24 小時");
+eq(L.occursOn(long, "2027-01-20"), true, "長期活動最後一天");
+eq(L.occursOn(long, "2027-01-21"), false, "長期活動結束後");
+eq(L.occursOn(night, "2027-01-12"), false, "跨午夜不重複");
+eq(L.occursOn(allDay, "2027-01-12"), true, "只有日期的活動含結束日");
+
+eq(L.isOnCampus({ source: "ncku" }), true, "ncku 為校內");
+eq(L.isOnCampus({ source: "moc", location: null, address: "台南市成大會館" }), true, "地址含成大");
+eq(L.isOnCampus({ source: "moc", location: "美術館", address: null }), false, "校外");
+
+const list = [
+  ev("ok", "2027-01-20T10:00:00", null, { is_free: true, source: "ncku", category: "講座" }),
+  ev("closed", "2027-01-20T10:00:00", null, { register_deadline: t("2027-01-01T00:00:00") }),
+  ev("full", "2027-01-20T10:00:00", null, { remaining_slots: 0 }),
+  ev("ended", "2027-01-01T10:00:00"),
+];
+const filter = f => ids(L.applyFilters(list, { place: "all", freeOnly: false, category: "", showUnavailable: false, ...f }, now));
+eq(filter({}), ["ok"], "預設篩選");
+eq(filter({ showUnavailable: true }), ["ok", "closed", "full"], "顯示截止額滿，仍排除已結束");
+eq(filter({ showUnavailable: true, freeOnly: true }), ["ok"], "只看免費");
+eq(filter({ showUnavailable: true, category: "講座" }), ["ok"], "類型");
+eq(filter({ showUnavailable: true, place: "on" }), ["ok"], "校內");
+eq(filter({ showUnavailable: true, place: "off" }), ["closed", "full"], "校外");
+
+const on = L.eventsOn([night, long, early], "2027-01-11");
+eq(ids(on.sessions), ["early", "night"], "場次依開始時間");
+eq(ids(on.longTerm), ["long"], "長期活動分開");
+const sooner = ev("sooner", "2027-01-01T10:00:00", "2027-01-15T10:00:00");
+eq(ids(L.eventsOn([long, sooner], "2027-01-11").longTerm), ["sooner", "long"], "長期依結束時間");
+
+const due = (id, time, more) => ev(id, "2027-02-01T10:00:00", null, { register_deadline: time && t(time), ...more });
+eq(ids(L.closingSoon([
+  due("edge", "2027-01-25T12:00:00"),
+  due("late", "2027-01-25T12:00:01"),
+  due("soon", "2027-01-12T00:00:00"),
+  due("now", "2027-01-11T12:00:00"),
+  due("full", "2027-01-12T00:00:00", { remaining_slots: 0 }),
+  due("unknown", null),
+], now)), ["soon", "edge"], "快截止");
+
+const days = [long, early, allDay, ev("p", "2027-01-05T10:00:00"), ev("q", "2027-01-14T10:00:00"), ev("r", "2027-01-30T10:00:00")];
+eq([...L.countByDay(days)].sort(), [["2027-01-05", 1], ["2027-01-11", 2], ["2027-01-12", 1], ["2027-01-14", 1], ["2027-01-30", 1]], "countByDay");
+eq(L.nearestDays(days, "2027-01-13", "2027-01-11"), ["2027-01-11", "2027-01-12", "2027-01-14"], "最近日期");
+eq(L.nearestDays(days, "2027-01-11", "2027-01-11", 2), ["2027-01-12", "2027-01-14"], "不含當天與過去");
+
+document.title = failed ? `FAIL ${failed}` : `PASS ${total}`;
+</script>
+</html>

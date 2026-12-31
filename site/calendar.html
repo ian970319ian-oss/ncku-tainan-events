@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>活動月曆｜成大＋台南活動查詢</title>
+<link rel="stylesheet" href="style.css">
+<script type="module" src="js/calendar.js"></script>
+</head>
+<body>
+<header>
+  <h1>成大＋台南活動查詢</h1>
+  <nav aria-label="主選單">
+    <a href="index.html">首頁</a>
+    <a href="calendar.html" aria-current="page">月曆</a>
+  </nav>
+</header>
+<main>
+  <div class="month">
+    <button type="button" id="prev">上個月</button>
+    <h2 id="month" aria-live="polite">載入中…</h2>
+    <button type="button" id="next">下個月</button>
+  </div>
+  <table>
+    <thead>
+      <tr><th scope="col">日</th><th scope="col">一</th><th scope="col">二</th><th scope="col">三</th><th scope="col">四</th><th scope="col">五</th><th scope="col">六</th></tr>
+    </thead>
+    <tbody id="days"></tbody>
+  </table>
+  <p class="muted">數字下方是當天可參加的場次數（不含已截止、額滿、已結束）。展覽等長期活動不計入。</p>
+</main>
+<footer></footer>
+</body>
+</html>

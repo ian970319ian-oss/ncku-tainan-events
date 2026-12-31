@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>成大＋台南活動查詢</title>
+<link rel="stylesheet" href="style.css">
+<script type="module" src="js/index.js"></script>
+</head>
+<body>
+<header>
+  <h1>成大＋台南活動查詢</h1>
+  <nav aria-label="主選單">
+    <a href="index.html" aria-current="page">首頁</a>
+    <a href="calendar.html">月曆</a>
+  </nav>
+</header>
+<main>
+  <div class="dates" role="group" aria-label="選擇日期">
+    <button type="button" id="today">今天</button>
+    <button type="button" id="weekend">這週末</button>
+    <label>指定日期 <input type="date" id="date"></label>
+  </div>
+  <div class="filters" role="group" aria-label="篩選">
+    <label>地點
+      <select id="place">
+        <option value="all">校內＋校外</option>
+        <option value="on">校內</option>
+        <option value="off">校外</option>
+      </select>
+    </label>
+    <label>類型 <select id="category"><option value="">全部類型</option></select></label>
+    <label class="check"><input type="checkbox" id="free"> 只看免費</label>
+    <label class="check"><input type="checkbox" id="unavailable"> 顯示已截止或額滿</label>
+  </div>
+  <p><a class="jump" href="#closing" id="closing-link" hidden></a></p>
+  <p id="status" class="muted" tabindex="-1" aria-live="polite">載入中…</p>
+  <div id="sessions"></div>
+  <section id="long" hidden></section>
+  <section id="closing" hidden></section>
+</main>
+<footer></footer>
+</body>
+</html>
