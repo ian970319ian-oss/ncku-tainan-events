@@ -75,6 +75,9 @@ const pick = f => ids(L.applyFilters(open, f, now));
 eq([pick({ freeOnly: true }), pick({ category: "講座" }), pick({ place: "on" }), pick({ place: "off" })],
   [["ok"], ["ok"], ["ok"], ["off"]], "免費、類型、校內、校外");
 
+const concert = ev("c", "2027-01-20T10:00:00", null, { title: "ＡＩ 音樂會", location: "臺南文化中心" });
+eq(["", " ", "ai", "台南 音樂", "音樂 高雄", "ok"].map(q => L.applyFilters([concert], { query: q }, now).length), [1, 1, 1, 1, 0, 0], "搜尋");
+
 const on = L.eventsOn([night, long, early], "2027-01-11");
 eq(ids(on.sessions), ["early", "night"], "沒有截止日時依開始時間");
 eq(ids(on.longTerm), ["long"], "長期活動分開");

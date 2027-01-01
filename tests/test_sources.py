@@ -1,11 +1,13 @@
 import json
+import zipfile
 from datetime import datetime
+from io import BytesIO
 
 import pytest
 import requests
 
 from scraper import __main__ as main
-from scraper import clean, fetch, moc, ncku
+from scraper import clean, fetch, moc, ncku, tad
 
 NOW = datetime(2027, 1, 1, 6, 0, tzinfo=clean.TAIPEI)
 ITEM = {"id": "9", "start": "2027-01-11 14:00:00", "end": "2027-01-11 16:00:00",
@@ -116,6 +118,46 @@ def test_moc_without_tainan_is_an_error():
         moc.parse([item(show(location="臺中市"))], NOW)
 
 
+def tad_item(**values):
+    return {"EventID": "Event_A1", "EventName": "燈節", "Description": "市集免費參加。洽詢：06-1234567。", "EventClasses": [1],
+            "PostalAddress": {"City": "臺南市", "Town": "鹽水區", "StreetAddress": "親水公園"},
+            "IsAccessibleForFree": 0, "FeeInfo": "", "WebsiteURL": "https://example.com",
+            "StartDateTime": "2027-02-07T00:00:00+08:00", "EndDateTime": "2027-03-08T23:59:59+08:00",
+            "EventStatus": "EventScheduled", **values}
+
+
+def test_tad_event():
+    e, = tad.parse([tad_item(), tad_item(PostalAddress={"City": "高雄市"}), tad_item(EventStatus="EventCancelled"),
+                    tad_item(EventStatus="EventPostponed"), tad_item(StartDateTime=None)], NOW)
+    assert (e["id"], e["category"], e["location"]) == ("tad-A1", "節慶活動", "親水公園")
+    assert e["address"] == "臺南市鹽水區親水公園"
+    assert (e["start_time"], e["end_time"]) == ("2027-02-07T00:00:00+08:00", "2027-03-08T00:00:00+08:00")
+    assert e["is_free"] is None and e["price_note"] is None  # 簡介只說市集免費，不代表整個活動免費
+    assert e["register_deadline"] is None
+    assert e["description"] == "市集免費參加。"
+
+
+def test_tad_only_town_and_exact_times():
+    e, = tad.parse([tad_item(PostalAddress={"City": "臺南市", "Town": "中西區", "StreetAddress": ""}, WebsiteURL="",
+                             StartDateTime="2027-02-07T10:00:00+08:00", EndDateTime="2027-02-07T23:59:59+08:00",
+                             FeeInfo="免費參加", EventClasses=[2, 212])], NOW)
+    assert (e["location"], e["address"], e["register_url"]) == ("中西區", None, None)
+    assert e["end_time"] == "2027-02-07T23:59:59+08:00"
+    assert (e["is_free"], e["category"]) == (True, "演唱會")
+
+
+def test_tad_without_tainan_is_an_error():
+    with pytest.raises(ValueError):
+        tad.parse([tad_item(PostalAddress=None)], NOW)
+
+
+def test_tad_reads_zip_with_bom():
+    buffer = BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        archive.writestr("EventList.json", json.dumps({"Events": [tad_item()]}).encode("utf-8-sig"))
+    assert tad.fetch(client(404, (200, buffer.getvalue()))[0]) == [tad_item()]
+
+
 # ---------- 來源失敗與每日一次 ----------
 
 OLD = {"sources": {"moc": {"ok": True, "fetched_at": "2026-12-31T06:00:00+08:00",
@@ -135,8 +177,10 @@ def new_ncku(client, now, previous):
 def test_failed_source_keeps_old_data(monkeypatch):
     monkeypatch.setattr(ncku, "fetch", new_ncku)
     monkeypatch.setattr(moc, "fetch", fail)
+    monkeypatch.setattr(tad, "fetch", lambda client: [tad_item()])
     data = main.run(OLD, NOW, None)
-    assert [e["id"] for e in data["events"]] == ["ncku-1", "moc-old"]
+    assert [e["id"] for e in data["events"]] == ["ncku-1", "moc-old", "tad-A1"]
+    assert data["sources"]["tad"]["ok"] is True
     assert data["sources"]["moc"]["ok"] is False
     assert data["sources"]["moc"]["fetched_at"] == "2026-12-31T06:00:00+08:00"
 
@@ -150,6 +194,7 @@ def test_moc_is_requested_at_most_once_a_day(monkeypatch):
 
     monkeypatch.setattr(ncku, "fetch", new_ncku)
     monkeypatch.setattr(moc, "fetch", counted)
+    monkeypatch.setattr(tad, "fetch", fail)
     data = main.run(OLD, NOW, None)
     main.run(data, NOW.replace(hour=20), None)
     assert len(calls) == 1

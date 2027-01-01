@@ -1,5 +1,7 @@
 import { addDays, daysLeft, isLongTerm, taipeiDay } from "./logic.js";
 
+const SOURCES = { ncku: "成大", moc: "文化部", tad: "觀光署" };
+
 // 來源內容一律經由這裡放進畫面：字串子節點會變成文字節點，不會被當成 HTML
 export function el(tag, props = {}, ...children) {
   const node = Object.assign(document.createElement(tag), props);
@@ -86,12 +88,14 @@ function isWebUrl(url) {
 export function card(e, now) {
   const longTerm = isLongTerm(e);
   const fee = e.is_free === true ? "免費" : e.is_free === false ? "需付費" : "費用請確認";
+  // 觀光署給的是活動介紹頁，不是報名頁
+  const linkText = e.source === "tad" ? "活動網頁" : "前往報名";
   const when = longTerm ? `${formatDay(e.start_time.slice(0, 10))}起` : timeText(e);
 
   return el("article", {},
     dateTile(e, longTerm),
     el("div", { className: "info" },
-      el("p", { className: "muted" }, [e.source === "ncku" ? "成大" : "文化部", e.category].filter(Boolean).join("・")),
+      el("p", { className: "muted" }, [SOURCES[e.source], e.category].filter(Boolean).join("・")),
       el("h4", {}, e.title),
       el("p", {}, [when, e.location].filter(Boolean).join("｜")),
       el("ul", { className: "facts" },
@@ -109,24 +113,25 @@ export function card(e, now) {
       isWebUrl(e.register_url) && el("a", {
         className: e.register_deadline ? "button primary" : "button",
         href: e.register_url, target: "_blank", rel: "noopener noreferrer",
-        ariaLabel: `前往報名：${e.title}（另開分頁）`,
-      }, "前往報名")),
+        ariaLabel: `${linkText}：${e.title}（另開分頁）`,
+      }, linkText)),
   );
 }
 
 function showFooter({ generated_at, sources }) {
-  const names = { ncku: "成大活動資料", moc: "文化部藝文活動資料" };
   const stale = Object.entries(sources)
     .filter(([, s]) => !s.ok)
     .map(([key, s]) => el("p", {},
-      `${names[key]}最近一次更新失敗，` +
+      `${SOURCES[key]}活動資料最近一次更新失敗，` +
       (s.fetched_at ? `目前顯示的是 ${formatDateTime(s.fetched_at)} 的資料。` : "目前沒有資料。")));
 
   document.querySelector("footer").replaceChildren(
     el("p", {}, `資料更新時間：${formatDateTime(generated_at)}`),
     ...stale,
-    el("p", {}, "資料來源：成大全校活動資訊系統；文化部藝文活動（政府資料開放授權條款-第1版，",
-      el("a", { href: "https://data.gov.tw/dataset/6478" }, "data.gov.tw/dataset/6478"), "）。"),
+    el("p", {}, "資料來源：成大全校活動資訊系統；文化部",
+      el("a", { href: "https://data.gov.tw/dataset/6478" }, "藝文活動"), "；交通部觀光署",
+      el("a", { href: "https://data.gov.tw/dataset/7778" }, "觀光活動"),
+      "。後兩者依政府資料開放授權條款－第1版使用。"),
     el("p", {}, "資訊以原報名頁為準。"),
   );
 }

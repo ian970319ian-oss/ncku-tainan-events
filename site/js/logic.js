@@ -38,13 +38,23 @@ export function occursOn(e, day) {
 
 export const isOnCampus = e => e.source === "ncku" || /成功大學|成大/.test(`${e.location ?? ""} ${e.address ?? ""}`);
 
-export function applyFilters(events, { place = "all", freeOnly = false, category = "" }, now) {
+// 全形半形、大小寫、臺與台視為相同
+const normalize = text => text.normalize("NFKC").toLowerCase().replaceAll("臺", "台");
+
+// 空白隔開的每個詞都要出現，但可以在不同欄位
+export function matches(e, query) {
+  const text = normalize([e.title, e.category, e.location, e.address, e.description].filter(Boolean).join("\n"));
+  return normalize(query).split(/\s+/).every(word => text.includes(word));
+}
+
+export function applyFilters(events, { place = "all", freeOnly = false, category = "", query = "" }, now) {
   return events.filter(e =>
     !hasEnded(e, now) &&
     !isClosed(e, now) &&
     !isFull(e) &&
     (!freeOnly || e.is_free === true) &&
     (!category || e.category === category) &&
+    matches(e, query) &&
     (place === "all" || isOnCampus(e) === (place === "on")));
 }
 

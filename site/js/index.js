@@ -22,6 +22,7 @@ function render() {
     place: document.querySelector("[name=place]:checked").value,
     freeOnly: $("free").checked,
     category: $("category").value,
+    query: $("query").value,
   }, now);
 
   $("open").ariaPressed = view === "open";
@@ -37,7 +38,7 @@ function openView(list, now) {
   const { soon, later, unknown } = groupByDeadline(list, now);
   $("title").textContent = "可報名的活動";
   $("status").textContent = `共 ${soon.length + later.length + unknown.length} 個，依報名截止日排序`;
-  if (!list.length) return [el("p", { className: "empty" }, "沒有符合條件的活動，試試放寬篩選。")];
+  if (!list.length) return [el("p", { className: "empty" }, "沒有符合條件的活動，試試換個關鍵字或放寬篩選。")];
   return [
     section("14 天內截止", soon, now),
     section("之後截止", later, now),
@@ -73,7 +74,7 @@ function emptyHint(list, day) {
   const near = nearestDays(list, day, today);
   return el("div", { className: "empty" },
     el("p", {}, "沒有符合條件的當天場次。"),
-    el("p", {}, near.length ? "最近有活動的日期：" : "試試放寬篩選條件。"),
+    el("p", {}, near.length ? "最近有活動的日期：" : "試試換個關鍵字或放寬篩選。"),
     ...near.map((d) => el("button", { type: "button", onclick: () => pickSuggested(d) }, formatDay(d))));
 }
 
@@ -103,4 +104,7 @@ $("date").onchange = () => {
 };
 $("date").onblur = showDate;
 $("filters").onchange = render;
+// 注音還在選字時先不搜尋，否則會拿「ㄧㄣ」去找而閃出沒有結果
+$("query").oninput = (event) => { if (!event.isComposing) render(); };
+$("query").addEventListener("compositionend", render);
 render();

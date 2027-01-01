@@ -5,7 +5,7 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
-from . import clean, moc, ncku
+from . import clean, moc, ncku, tad
 from .fetch import Client
 
 OUTPUT = Path(__file__).resolve().parent.parent / "site" / "data" / "events.json"
@@ -46,7 +46,8 @@ def attempted_today(old, name, now):
 
 
 def run(old, now, client, moc_file=None):
-    events, sources = update_source("ncku", lambda prev: ncku.fetch(client, now, prev), old, now)
+    ncku_events, ncku_status = update_source("ncku", lambda prev: ncku.fetch(client, now, prev), old, now)
+    tad_events, tad_status = update_source("tad", lambda prev: tad.parse(tad.fetch(client), now), old, now)
 
     if moc_file:
         when = datetime.fromtimestamp(moc_file.stat().st_mtime, clean.TAIPEI)
@@ -60,10 +61,11 @@ def run(old, now, client, moc_file=None):
     else:
         moc_events, moc_status = update_source("moc", lambda prev: moc.parse(raw(), when), old, when)
 
-    merged = clean.dedupe(e for e in events + moc_events if not clean.is_past(e, now))
+    events = ncku_events + moc_events + tad_events
+    merged = clean.dedupe(e for e in events if not clean.is_past(e, now))
     return {
         "generated_at": clean.iso(now),
-        "sources": {"ncku": sources, "moc": moc_status},
+        "sources": {"ncku": ncku_status, "moc": moc_status, "tad": tad_status},
         "events": merged,
     }
 
