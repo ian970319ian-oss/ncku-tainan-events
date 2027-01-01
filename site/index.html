@@ -21,27 +21,32 @@
 </header>
 <main class="wrap layout">
   <div class="controls">
-    <label class="field search">搜尋 <input type="search" id="query" placeholder="例如：音樂、燈節、AI" autocomplete="off"></label>
-    <div class="group" role="group" aria-label="時間">
-      <button type="button" id="open">可報名</button>
-      <button type="button" id="today">今天</button>
-      <button type="button" id="weekend">這週末</button>
-      <label class="field">選日期 <input type="date" id="date"></label>
-    </div>
+    <input type="search" id="query" placeholder="搜尋，例如：音樂、AI" aria-label="搜尋活動" autocomplete="off">
+    <button type="button" id="toggle" aria-expanded="false" aria-controls="filters">篩選</button>
     <div id="filters">
+      <fieldset class="group" id="types">
+        <legend>類型（可複選）</legend>
+      </fieldset>
       <fieldset class="group">
         <legend>地點</legend>
         <label class="choice"><input type="radio" name="place" value="all" checked><span>全部</span></label>
         <label class="choice"><input type="radio" name="place" value="on"><span>校內</span></label>
         <label class="choice"><input type="radio" name="place" value="off"><span>校外</span></label>
       </fieldset>
-      <label class="field">類型 <select id="category"><option value="">全部類型</option></select></label>
       <label class="check"><input type="checkbox" id="free"> 只看免費</label>
+      <label class="field">其他日期 <input type="date" id="date"></label>
     </div>
   </div>
   <div>
+    <div class="group views" role="group" aria-label="要看哪些活動">
+      <button type="button" id="open">可報名</button>
+      <button type="button" id="weekend">這週末</button>
+      <button type="button" id="saved">☆ 想去</button>
+    </div>
+    <div id="strip" role="group" aria-label="未來兩週，數字是當天的活動數"></div>
     <h2 id="title" tabindex="-1">活動</h2>
     <p id="status" class="muted" aria-live="polite">載入中…</p>
+    <div id="applied" class="group"></div>
     <div id="results"></div>
   </div>
 </main>

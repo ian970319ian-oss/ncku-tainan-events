@@ -24,7 +24,7 @@ function eq(actual, expected, name) {
 const t = s => `${s}+08:00`;
 const at = s => new Date(t(s));
 const ev = (id, start, end = null, more = {}) => ({
-  id, source: "moc", category: "音樂", start_time: t(start), end_time: end && t(end),
+  id, title: id, source: "moc", category: "音樂", start_time: t(start), end_time: end && t(end),
   location: null, address: null, is_free: null, register_deadline: null, remaining_slots: null, ...more,
 });
 const ids = list => list.map(e => e.id);
@@ -72,11 +72,20 @@ const filter = f => ids(L.applyFilters(list, { place: "all", freeOnly: false, ca
 eq(filter({}), ["ok"], "排除已截止、額滿、已結束");
 const open = [list[0], ev("off", "2027-01-21T10:00:00")];
 const pick = f => ids(L.applyFilters(open, f, now));
-eq([pick({ freeOnly: true }), pick({ category: "講座" }), pick({ place: "on" }), pick({ place: "off" })],
+eq([pick({ freeOnly: true }), pick({ types: ["講座課程"] }), pick({ place: "on" }), pick({ place: "off" })],
   [["ok"], ["ok"], ["ok"], ["off"]], "免費、類型、校內、校外");
 
 const concert = ev("c", "2027-01-20T10:00:00", null, { title: "ＡＩ 音樂會", location: "臺南文化中心" });
 eq(["", " ", "ai", "台南 音樂", "音樂 高雄", "ok"].map(q => L.applyFilters([concert], { query: q }, now).length), [1, 1, 1, 1, 0, 0], "搜尋");
+
+eq(ids(L.applyFilters(list, {}, now, new Set(["moc closed", "moc full", "moc ended"]))), ["ok", "closed", "full"], "想去的活動截止後仍保留，結束後不留");
+eq([["圖書館活動", "主題影展"], ["教學發展", ""], ["學術誠信系列講座", ""], ["校慶活動", "主題書展"], ["心理健康", "桌遊"], ["音樂", "親子音樂會"]]
+  .map(([category, title]) => L.typeOf({ source: "ncku", category, title })), ["電影", "講座課程", "講座課程", "展覽", "校園生活", "表演"], "類型歸類");
+eq(L.typeOf({ source: "moc", category: null, title: "x" }), "其他", "沒有分類");
+eq([L.isTicketed({ is_free: null, price_note: "售票活動" }), L.isTicketed({ is_free: null, price_note: null })], [true, false], "售票");
+const gcal = e => new URL(L.calendarUrl(e)).searchParams.get("dates");
+eq([gcal(ev("a", "2027-01-08T13:00:00", "2027-01-08T17:00:00")), gcal(ev("a", "2027-02-19T00:00:00", "2027-02-20T00:00:00")), gcal(ev("a", "2027-01-31T00:00:00"))],
+  ["20270108T130000/20270108T170000", "20270219/20270221", "20270131/20270201"], "Google 日曆時間");
 
 const on = L.eventsOn([night, long, early], "2027-01-11");
 eq(ids(on.sessions), ["early", "night"], "沒有截止日時依開始時間");
@@ -87,13 +96,17 @@ const groups = L.groupByDeadline([
   due("edge", "2027-01-26T00:00:00"),
   due("soon", "2027-01-12T00:00:00"),
   due("unknown", null),
+  ev("endsLast", "2027-01-01T00:00:00", "2027-03-01T00:00:00", { title: "甲" }),
+  ev("endsFirst", "2027-01-05T00:00:00", "2027-02-01T00:00:00", { title: "乙" }),
 ], now);
-eq([ids(groups.soon), ids(groups.later), ids(groups.unknown)], [["soon", "edge"], ["later"], ["unknown"]], "依截止日分組");
+eq([ids(groups.soon), ids(groups.later), ids(groups.dated), ids(groups.longTerm)], [["soon", "edge"], ["later"], ["unknown"], ["endsFirst", "endsLast"]], "依截止日分組");
 eq(["2027-01-11T18:00:00", "2027-01-12T00:00:00", "2027-01-12T00:01:00"].map(d => L.daysLeft(due("x", d), now)), [0, 0, 1], "剩餘天數，00:00 算前一天");
 eq(ids(L.eventsOn([due("none", null), due("b", "2027-01-20T00:00:00"), due("a", "2027-01-15T00:00:00")], "2027-02-01").sessions), ["a", "b", "none"], "當天場次依截止日，不明排最後");
 
 const course = day => ev(day, `2027-02-${day}T10:00:00`, null, { title: "課程" });
-eq(L.mergeSessions([course("03"), course("01"), course("02")]).map(e => [e.id, e.sessionCount]), [["01", 3]], "合併場次留最近一場");
+eq(L.mergeSessions([course("03"), course("01"), course("02")]).map(e => [e.id, e.sessions.length]), [["01", 3]], "合併場次留最近一場");
+
+eq(L.sessionsByDay([course("01"), { ...course("01"), id: "pm" }]).get("2027-02-01").length, 1, "同一天多場算一個活動");
 
 const days = [long, early, allDay, ev("p", "2027-01-05T10:00:00"), ev("q", "2027-01-14T10:00:00"), ev("r", "2027-01-30T10:00:00")];
 eq([...L.sessionsByDay(days)].map(([d, list]) => [d, list.length]).sort(), [["2027-01-05", 1], ["2027-01-11", 2], ["2027-01-12", 1], ["2027-01-14", 1], ["2027-01-30", 1]], "sessionsByDay");
