@@ -42,13 +42,18 @@ GitHub Actions（每天約 05:17）
 |---|---|
 | `scraper/ncku.py`、`moc.py`、`tad.py` | 成大、文化部、觀光署的抓取與解析 |
 | `scraper/clean.py` | 日期、費用、截止判斷、去重、個資過濾 |
+| `scraper/health.py` | 和上次比較，找出悄悄變少的資料 |
 | `scraper/fetch.py` | 請求間隔、逾時、重試、robots.txt |
 | `site/js/logic.js` | 前端的日期、分類與篩選邏輯 |
 | `site/js/saved.js` | 「想去」清單（存在瀏覽器的 localStorage） |
 | `site/js/ui.js`、`index.js`、`calendar.js` | 畫面 |
 | `.github/workflows/update.yml` | 每日更新與部署 |
 
-某個來源失敗時，網站沿用該來源上次的資料，並在頁尾註明；Actions 會顯示失敗。
+某個來源失敗時，網站沿用該來源上次的資料，並在頁尾註明；Actions 會顯示失敗，原因列在執行摘要。
+
+除了連不上，以下情況也算失敗：
+- 超過一半的資料無法解析。只有少數幾筆壞掉時，略過那幾筆。
+- 和上次相比，活動數少了一半以上，或截止日、地點等欄位全部消失，通常代表來源改版。如果連續 3 天都這樣，就接受新資料。
 
 ## 在自己的電腦執行
 

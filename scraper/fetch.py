@@ -7,8 +7,14 @@ import requests
 
 MIN_INTERVAL = 2.0  # 每次請求至少間隔秒數
 TIMEOUT = (10, 30)  # (連線, 讀取) 秒數
-USER_AGENT = "Mozilla/5.0 (compatible; EventCalendarBot/1.0)"
+BOT_NAME = "EventCalendarBot"
+USER_AGENT = f"Mozilla/5.0 (compatible; {BOT_NAME}/1.0)"
+MAX_RETRY_AFTER = 60
 RETRY_STATUS = {429, 500, 502, 503, 504}
+RETRY_ERRORS = (
+    requests.ConnectionError, requests.Timeout,
+    requests.exceptions.ChunkedEncodingError, requests.exceptions.ContentDecodingError,  # 下載到一半中斷
+)
 
 
 class Client:
@@ -19,17 +25,20 @@ class Client:
         self._last = None
 
     def request(self, method, url, attempts=3, **kwargs):
+        retry_after = 0
         for attempt in range(1, attempts + 1):
-            self._wait(MIN_INTERVAL * attempt)  # 重試時等更久
+            self._wait(max(MIN_INTERVAL * attempt, retry_after))  # 重試時等更久
             try:
                 resp = self.session.request(method, url, timeout=TIMEOUT, **kwargs)
-            except (requests.ConnectionError, requests.Timeout):
+            except RETRY_ERRORS:
                 if attempt == attempts:
                     raise
                 continue
             finally:
                 self._last = self._clock()
             if resp.status_code in RETRY_STATUS and attempt < attempts:
+                header = resp.headers.get("Retry-After", "")  # 對方要求等多久就等多久
+                retry_after = min(int(header), MAX_RETRY_AFTER) if header.isdecimal() else 0
                 continue
             return resp
 
@@ -52,5 +61,6 @@ def ensure_allowed(client, url):
     resp.raise_for_status()
     rules = RobotFileParser()
     rules.parse(resp.text.splitlines())
-    if not rules.can_fetch(USER_AGENT, url):
+    # 要給機器人名稱；給完整 User-Agent 會被當成 "Mozilla"，漏看點名我們的規則
+    if not rules.can_fetch(BOT_NAME, url):
         raise PermissionError(f"robots.txt 不允許抓取 {url}")

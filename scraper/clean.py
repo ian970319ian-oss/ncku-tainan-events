@@ -20,16 +20,42 @@ def make_event(**values):
     unknown = set(values) - set(FIELDS)
     if unknown:
         raise ValueError(f"未知欄位：{unknown}")
+    for field, value in values.items():
+        if isinstance(value, str):  # 來源截斷文字時可能留下半個表情符號，會讓整份資料無法存檔
+            values[field] = value.encode("utf-8", "ignore").decode("utf-8")
     for field in ("title", "location", "address", "price_note", "eligibility"):
         values[field] = scrub(values.get(field))
+    missing = [field for field in ("id", "title", "source", "start_time") if not values.get(field)]
+    if missing:  # 網頁少了這些會整頁壞掉，寧可不收這一筆
+        raise ValueError(f"缺少必要欄位：{missing}")
     return {field: values.get(field) for field in FIELDS}
+
+
+BAD_RECORD = (AttributeError, KeyError, TypeError, ValueError)
+
+
+def parse_each(records, parse, label):
+    """逐筆解析：壞掉的一筆略過，不拖垮整個來源；超過一半壞掉就當成格式改變。"""
+    good, bad = [], 0
+    for record in records:
+        try:
+            good.append(parse(record))
+        except BAD_RECORD as error:
+            bad += 1
+            print(f"  警告：略過一筆{label}資料：{type(error).__name__}: {error}")
+    if bad * 2 > len(good) + bad:
+        raise ValueError(f"{label}資料有 {bad}/{len(good) + bad} 筆無法解析，可能是格式改變")
+    return good
 
 
 # ---------- 日期 ----------
 
 def parse_dt(text):
     """把來源時間轉成台北時區的 datetime；無法辨識就回傳 None，不猜測。"""
-    text = (text or "").strip().replace("/", "-")
+    text = (text or "").strip().replace("/", "-").replace("T", " ")
+    if re.search(r" 24:00(:00)?$", text):  # 當天 24:00 就是隔天 00:00
+        day = parse_dt(text.split()[0])
+        return day and day + timedelta(days=1)
     for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M", "%Y-%m-%d"):
         try:
             return datetime.strptime(text, fmt).replace(tzinfo=TAIPEI)
@@ -61,7 +87,7 @@ CONTACT = re.compile(r"承辦人|聯絡人|聯絡窗口|聯絡方式|聯絡資�
 
 def one_line(text):
     """解開 HTML 實體並合併空白；空字串回傳 None。"""
-    return re.sub(r"\s+", " ", html.unescape(text or "")).strip() or None
+    return re.sub(r"\s+", " ", html.unescape("" if text is None else str(text))).strip() or None
 
 
 def scrub(text):
@@ -168,23 +194,29 @@ def _norm(text):
     return re.sub(r"[\W_]+", "", text)
 
 
-def _same(a, b):
-    # 不同來源的場地寫法常不同，所以跨來源只比名稱與開始時間
-    return a["source"] != b["source"] or _norm(a["location"]) == _norm(b["location"])
+def _date_only(event):
+    return event["start_time"][11:19] == "00:00:00"
+
+
+def _same(event, kept):
+    if event["source"] == kept["source"]:
+        return event["start_time"] == kept["start_time"] and _norm(event["location"]) == _norm(kept["location"])
+    # 不同來源的場地寫法常不同，只比名稱與時間；只有日期的那筆，以有時刻的為準
+    return event["start_time"] == kept["start_time"] or _date_only(event)
 
 
 def _rank(event):
-    """數字小的優先保留：成大（有報名資訊）> 時段較短（較精確的場次）。"""
+    """數字小的優先保留：成大（有報名資訊）> 有時刻的 > 時段較短（較精確的場次）。"""
     start = datetime.fromisoformat(event["start_time"])
     end = event["end_time"]
     length = datetime.fromisoformat(end) - start if end else timedelta.max
-    return event["source"] != "ncku", length
+    return event["source"] != "ncku", _date_only(event), length
 
 
 def dedupe(events):
     groups = {}
     for event in sorted(events, key=_rank):
-        kept = groups.setdefault((_norm(event["title"]), event["start_time"]), [])
+        kept = groups.setdefault((_norm(event["title"]), event["start_time"][:10]), [])
         if not any(_same(event, other) for other in kept):
             kept.append(event)
     result = [event for kept in groups.values() for event in kept]

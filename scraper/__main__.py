@@ -1,11 +1,12 @@
 """執行：python -m scraper   （加 --moc-file 檔案 可用已下載的文化部 JSON）"""
 import argparse
 import json
+import os
 import sys
 from datetime import datetime
 from pathlib import Path
 
-from . import clean, moc, ncku, tad
+from . import clean, health, moc, ncku, tad
 from .fetch import Client
 
 OUTPUT = Path(__file__).resolve().parent.parent / "site" / "data" / "events.json"
@@ -31,12 +32,18 @@ def update_source(name, get_events, old, now):
     status["attempted_at"] = clean.iso(now)
     try:
         events = get_events(previous)
+        reason = health.problem(events, previous, status["fetched_at"], now)
+        if reason:
+            raise ValueError(reason)
         status.update(ok=True, fetched_at=clean.iso(now))
         print(f"{name}：取得 {len(events)} 筆")
     except Exception as error:  # 任何來源的錯誤都不可影響其他來源
         events = previous
         status["ok"] = False
-        print(f"{name}：失敗，保留上次的 {len(events)} 筆。原因：{type(error).__name__}: {error}", file=sys.stderr)
+        message = f"{name}：失敗，保留上次的 {len(events)} 筆。原因：{type(error).__name__}: {error}"
+        print(message, file=sys.stderr)
+        if os.environ.get("GITHUB_ACTIONS"):  # 讓原因直接顯示在 Actions 的執行摘要
+            print("::warning::" + " ".join(message.split()))
     return events, status
 
 

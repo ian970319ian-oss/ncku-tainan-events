@@ -24,32 +24,27 @@ def fetch(client):
 
 
 def parse(raw, now):
-    events, used = [], Counter()
-    for item in raw:
-        for show in item.get("showInfo") or []:
-            if not in_tainan(show):
-                continue
-            event = parse_show(item, show, now)
-            if event is None:
-                print(f"  警告：略過時間或名稱不明的場次：{item.get('UID')}")
-                continue
-            used[event["id"]] += 1
-            if used[event["id"]] > 1:  # 同時間、不同場地
-                event["id"] += f"-{used[event['id']]}"
-            events.append(event)
+    shows = [(item, show) for item in raw if isinstance(item, dict)
+             for show in item.get("showInfo") or [] if isinstance(show, dict) and in_tainan(show)]
+    events = clean.parse_each(shows, lambda pair: parse_show(*pair, now), "文化部")
+    used = Counter()
+    for event in events:
+        used[event["id"]] += 1
+        if used[event["id"]] > 1:  # 同時間、不同場地
+            event["id"] += f"-{used[event['id']]}"
     if not events:
         raise ValueError("文化部資料中沒有台南活動，可能是格式改變")
     return events
 
 
 def in_tainan(show):
-    return bool(TAINAN.match(show.get("location") or show.get("locationName") or ""))
+    return bool(TAINAN.match(str(show.get("location") or show.get("locationName") or "")))
 
 
 def parse_show(item, show, now):
     title, start = clean.one_line(item.get("title")), clean.parse_dt(show.get("time"))
     if not title or not start:
-        return None
+        raise ValueError(f"名稱或時間不明（{item.get('UID')}）")
     is_free, price_note = fee(show)
     code = str(item.get("category"))
     return clean.make_event(

@@ -15,24 +15,32 @@ def fetch(client, now, previous):
     ensure_allowed(client, BASE)
     # 月曆有完整起訖時間與地點，列表有類別，兩者互補
     calendar = client.get_ok("POST", BASE, params={"c": "apply", "m": "canlendar"}, data=LIST_FORM).json()
+    calendar = [item for item in calendar if isinstance(item, dict) and item.get("id")]
     if not calendar:
         raise ValueError("成大月曆沒有任何活動，可能是網站改版")
-    listing = client.get_ok("POST", BASE, params={"c": "apply", "m": "read"}, data=LIST_FORM)
-    categories = parse_categories(listing.content.decode("utf-8", "replace"))
-
     old = {event["id"]: event for event in previous}
+    try:
+        listing = client.get_ok("POST", BASE, params={"c": "apply", "m": "read"}, data=LIST_FORM)
+        categories = parse_categories(listing.content.decode("utf-8", "replace"))
+    except requests.RequestException as error:  # 列表只用來取類別，不值得為它放棄全部活動
+        print(f"  警告：成大列表失敗，類別沿用上次的：{error}")
+        categories = {}
+
+    def category(item):
+        return categories.get(str(item["id"])) or old.get(f"ncku-{item['id']}", {}).get("category")
+
     events, failed, streak = [], 0, 0
     for item in calendar:
         try:
             page = client.get_ok("GET", BASE, params={"c": "apply", "m": "ajax_query", "act_id": item["id"]})
             markup = page.content.decode("utf-8", "replace")
-            events.append(parse_event(item, markup, categories.get(str(item["id"])), now))
+            events.append(parse_event(item, markup, category(item), now))
             streak = 0
-        except (requests.RequestException, ValueError) as error:
+        except (requests.RequestException, *clean.BAD_RECORD) as error:
             failed += 1
             streak += 1
-            print(f"  警告：成大活動 {item.get('id')} 失敗：{error}")
-            if f"ncku-{item.get('id')}" in old:
+            print(f"  警告：成大活動 {item['id']} 失敗：{type(error).__name__}: {error}")
+            if f"ncku-{item['id']}" in old:
                 events.append(old[f"ncku-{item['id']}"])
             if streak == 3:  # 網站可能掛了，別每筆都等到逾時
                 raise ValueError("成大詳情頁連續失敗 3 筆")

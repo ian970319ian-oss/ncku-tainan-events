@@ -1,13 +1,13 @@
 import json
 import zipfile
-from datetime import datetime
+from datetime import datetime, timedelta
 from io import BytesIO
 
 import pytest
 import requests
 
 from scraper import __main__ as main
-from scraper import clean, fetch, moc, ncku, tad
+from scraper import clean, fetch, health, moc, ncku, tad
 
 NOW = datetime(2027, 1, 1, 6, 0, tzinfo=clean.TAIPEI)
 ITEM = {"id": "9", "start": "2027-01-11 14:00:00", "end": "2027-01-11 16:00:00",
@@ -83,6 +83,21 @@ def test_ncku_stops_when_site_is_down(monkeypatch):
     assert down.details == 3
 
 
+def test_ncku_list_failure_keeps_old_category(monkeypatch):
+    class NoList:
+        def get_ok(self, method, url, params, **kwargs):
+            if params["m"] == "read":
+                raise requests.Timeout()
+            resp = requests.Response()
+            resp.status_code = 200
+            resp._content = (page(ROWS) if params["m"] == "ajax_query" else json.dumps([ITEM, None])).encode()
+            return resp
+
+    monkeypatch.setattr(ncku, "ensure_allowed", lambda *args: None)
+    event, = ncku.fetch(NoList(), NOW, [{"id": "ncku-9", "category": "演講"}])
+    assert (event["title"], event["category"]) == ("共讀 & 討論", "演講")
+
+
 def show(**values):
     return {"time": "2027/01/23 14:30:00", "endTime": "2027/01/23 16:00:00", "location": "臺南市新營區",
             "locationName": "演藝廳", "onSales": "Y", "price": "", **values}
@@ -113,6 +128,12 @@ def test_moc_fee(price, on_sales, expected):
     assert moc.fee(show(price=price, onSales=on_sales))[0] is expected
 
 
+def test_moc_bad_record_does_not_lose_the_others():
+    broken = [None, {**item(show()), "UID": None, "title": None}, {**item(None, show(time="?"))}]
+    events = moc.parse([item(show(price=300), show(time="2027/01/24 14:30:00"), show(time="2027/01/25 14:30:00")), *broken], NOW)
+    assert len(events) == 3 and events[0]["is_free"] is False
+
+
 def test_moc_without_tainan_is_an_error():
     with pytest.raises(ValueError):
         moc.parse([item(show(location="臺中市"))], NOW)
@@ -127,7 +148,7 @@ def tad_item(**values):
 
 
 def test_tad_event():
-    e, = tad.parse([tad_item(), tad_item(PostalAddress={"City": "高雄市"}), tad_item(EventStatus="EventCancelled"),
+    e, = tad.parse([tad_item(), None, tad_item(EventStatus="EventCancelled", EventID=None), tad_item(PostalAddress={"City": "高雄市"}), tad_item(EventStatus="EventCancelled"),
                     tad_item(EventStatus="EventPostponed"), tad_item(StartDateTime=None)], NOW)
     assert (e["id"], e["category"], e["location"]) == ("tad-A1", "節慶活動", "親水公園")
     assert e["address"] == "臺南市鹽水區親水公園"
@@ -200,6 +221,31 @@ def test_moc_is_requested_at_most_once_a_day(monkeypatch):
     assert len(calls) == 1
 
 
+def upcoming(count, **values):
+    return [clean.make_event(**{"id": f"ncku-{i}", "title": f"活動{i}", "source": "ncku", "location": "成功廳",
+                                "start_time": "2027-01-20T10:00:00+08:00", **values}) for i in range(count)]
+
+
+def test_sudden_drop_is_a_problem_until_it_lasts():
+    yesterday = clean.iso(NOW - timedelta(days=1))
+    assert "驟減" in health.problem(upcoming(4), upcoming(10), yesterday, NOW)
+    assert health.problem(upcoming(5), upcoming(10), yesterday, NOW) is None
+    assert health.problem(upcoming(1), upcoming(5), yesterday, NOW) is None  # 本來就少，不判斷
+    assert health.problem(upcoming(4), upcoming(10), clean.iso(NOW - timedelta(days=4)), NOW) is None
+
+
+def test_vanished_field_is_a_problem():
+    yesterday = clean.iso(NOW - timedelta(days=1))
+    assert "location" in health.problem(upcoming(10, location=None), upcoming(10), yesterday, NOW)
+    assert health.problem(upcoming(10), upcoming(10), yesterday, NOW) is None
+
+
+def test_suspicious_update_keeps_old_data():
+    old = {"sources": {"ncku": {"ok": True, "fetched_at": "2026-12-31T06:00:00+08:00"}}, "events": upcoming(10)}
+    events, status = main.update_source("ncku", lambda previous: upcoming(2), old, NOW)
+    assert len(events) == 10 and status["ok"] is False and status["fetched_at"] == "2026-12-31T06:00:00+08:00"
+
+
 # ---------- HTTP 規範 ----------
 
 class FakeSession:
@@ -213,7 +259,8 @@ class FakeSession:
         if isinstance(result, Exception):
             raise result
         resp = requests.Response()
-        resp.status_code, resp._content = result if isinstance(result, tuple) else (result, b"")
+        resp.status_code, resp._content, *headers = result if isinstance(result, tuple) else (result, b"")
+        resp.headers.update(*headers)
         return resp
 
 
@@ -230,6 +277,17 @@ def test_interval_and_retry():
     assert session.calls == 3 and sleeps == [2.0, 4.0]
 
 
+def test_waits_as_long_as_the_server_asks():
+    c, _, sleeps = client((429, b"", {"Retry-After": "30"}), (503, b"", {"Retry-After": "9999"}), 200)
+    assert c.request("GET", "https://a").status_code == 200
+    assert sleeps == [30, 60]
+
+
+def test_interrupted_download_is_retried():
+    c, session, _ = client(requests.exceptions.ChunkedEncodingError(), 200)
+    assert c.request("GET", "https://a").status_code == 200 and session.calls == 2
+
+
 def test_retry_is_limited():
     c, session, _ = client(*[requests.Timeout()] * 5)
     with pytest.raises(requests.Timeout):
@@ -242,3 +300,5 @@ def test_robots():
     fetch.ensure_allowed(client((200, b"User-agent: *\nAllow: /"))[0], "https://a/x")
     with pytest.raises(PermissionError):
         fetch.ensure_allowed(client((200, b"User-agent: *\nDisallow: /"))[0], "https://a/x")
+    with pytest.raises(PermissionError):  # 點名我們
+        fetch.ensure_allowed(client((200, b"User-agent: EventCalendarBot\nDisallow: /\n\nUser-agent: *\nAllow: /"))[0], "https://a/x")

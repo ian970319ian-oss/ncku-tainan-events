@@ -20,12 +20,14 @@ def event(**values):
     ("2027/01/11 14:00", "2027-01-11T14:00:00+08:00"),
     ("2026-08-28 00:00:00", "2026-08-28T00:00:00+08:00"),
     (" 2027/01/11 ", "2027-01-11T00:00:00+08:00"),
+    ("2027-01-11T14:00:00", "2027-01-11T14:00:00+08:00"),
+    ("2027/01/31 24:00", "2027-02-01T00:00:00+08:00"),
 ])
 def test_parse_dt(text, expected):
     assert clean.iso(clean.parse_dt(text)) == expected
 
 
-@pytest.mark.parametrize("text", [None, "", "---", "2027/02/30 10:00", "116/01/11 14:00", "即日起"])
+@pytest.mark.parametrize("text", [None, "", "---", "2027/02/30 10:00", "116/01/11 14:00", "即日起", "2027/02/30 24:00"])
 def test_parse_dt_unknown_is_none(text):
     assert clean.parse_dt(text) is None
 
@@ -87,6 +89,13 @@ def test_dedupe_prefers_exact_session_over_long_range():
     assert [e["id"] for e in clean.dedupe([long, short])] == ["moc-short"]
 
 
+def test_dedupe_across_sources_prefers_exact_time_over_date_only():
+    times = ["2027-01-20T00:00:00+08:00", "2027-01-20T10:00:00+08:00", "2027-01-20T15:00:00+08:00"]
+    day_only = event(id="tad-1", source="tad", start_time=times[0], end_time=None)
+    sessions = [event(id=f"moc-{i}", source="moc", start_time=t, end_time=None) for i, t in enumerate(times[1:])]
+    assert [e["id"] for e in clean.dedupe([day_only, *sessions])] == ["moc-0", "moc-1"]
+
+
 # ---------- 費用 ----------
 
 @pytest.mark.parametrize("text, expected", [
@@ -137,6 +146,23 @@ def test_contacts_are_removed_from_short_fields():
 @pytest.mark.parametrize("url", ["javascript:alert(1)", "data:text/html,x", "/a", "", None])
 def test_safe_url_rejects(url):
     assert clean.safe_url(url) is None
+
+
+@pytest.mark.parametrize("field", ["id", "title", "start_time"])
+def test_missing_required_field_is_rejected(field):
+    with pytest.raises(ValueError):
+        event(**{field: None})
+
+
+def test_half_emoji_does_not_break_saving():
+    e = event(title="音樂會\ud83c", description="好聽\ud83c")
+    assert (e["title"], e["description"]) == ("音樂會", "好聽")
+
+
+def test_parse_each_skips_bad_records_but_not_a_changed_format():
+    assert clean.parse_each(["1", "x", "3"], int, "測試") == [1, 3]
+    with pytest.raises(ValueError):
+        clean.parse_each(["1", "x", "y"], int, "測試")
 
 
 def test_unknown_field_is_rejected():

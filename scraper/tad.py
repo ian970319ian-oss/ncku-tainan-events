@@ -21,7 +21,7 @@ CATEGORIES = {
     206: "展覽", 207: "講座", 208: "電影", 209: "綜藝", 210: "競賽",
     211: "徵選", 212: "演唱會", 213: "研習課程", 214: "閱讀", 215: "其他",
 }
-NOT_HELD = {"EventCancelled", "EventPostponed"}  # 延期代表原日期已無效
+NOT_HELD = ("EventCancelled", "EventPostponed")  # 延期代表原日期已無效
 
 
 def fetch(client):
@@ -31,25 +31,23 @@ def fetch(client):
 
 
 def parse(raw, now):
-    events = []
-    for item in raw:
-        address = item.get("PostalAddress") or {}
-        if address.get("City") not in ("臺南市", "台南市") or item.get("EventStatus") in NOT_HELD:
-            continue
-        event = parse_event(item, address, now)
-        if event is None:
-            print(f"  警告：略過時間或名稱不明的活動：{item.get('EventID')}")
-            continue
-        events.append(event)
+    items = [item for item in raw if isinstance(item, dict) and in_tainan(item) and item.get("EventStatus") not in NOT_HELD]
+    events = clean.parse_each(items, lambda item: parse_event(item, now), "觀光署")
     if not events:
         raise ValueError("觀光署資料中沒有台南活動，可能是格式改變")
     return events
 
 
-def parse_event(item, address, now):
+def in_tainan(item):
+    address = item.get("PostalAddress")
+    return isinstance(address, dict) and address.get("City") in ("臺南市", "台南市")
+
+
+def parse_event(item, now):
+    address = item["PostalAddress"]
     title, start = clean.one_line(item.get("EventName")), parse_time(item.get("StartDateTime"))
     if not title or not start:
-        return None
+        raise ValueError(f"名稱或時間不明（{item.get('EventID')}）")
     town, street = address.get("Town") or "", address.get("StreetAddress") or ""
     # IsAccessibleForFree 全國每一筆都是 0，等於沒有填；簡介常混著子活動的費用，也不能拿來判斷
     fee = item.get("FeeInfo")
